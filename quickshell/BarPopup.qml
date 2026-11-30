@@ -7,6 +7,8 @@ import Quickshell
 //   corners, it snaps into the corner and also merges into the side line.
 // east: attached to the frame's right line instead, grows left out of `target`
 //   (a strip on that line), centered on it vertically.
+// south: attached to the frame's bottom line, grows up out of `target` (a strip on
+//   that line), centered on it horizontally.
 // normal (attached: false): plain box right of `target` (tray submenus).
 // grab (default): closes on click outside (native popup grab) or Escape.
 PopupWindow {
@@ -14,6 +16,7 @@ PopupWindow {
     property Item target: null
     property bool attached: true
     property bool east: false
+    property bool south: false
     property bool grab: true
     default property alias content: inner.data
     // Mouse anywhere over the popup window (outline, bends, content)
@@ -36,7 +39,10 @@ PopupWindow {
     readonly property int centeredX: Math.round(targetRect.x + targetRect.width / 2 - topWidth / 2)
     readonly property int edgeLimit: Theme.frameRadius + Theme.frameWidth
     readonly property int screenWidth: hostWindow ? hostWindow.width : 0
+    // Attached to a strip on the frame line (east, south): placed by the anchor
+    readonly property bool onStrip: east || south
     readonly property string side: east ? "east"
+        : south ? "south"
         : centeredX < edgeLimit ? "left"
         : centeredX + topWidth > screenWidth - edgeLimit ? "right"
         : "top"
@@ -46,12 +52,13 @@ PopupWindow {
 
     anchor.window: hostWindow
     // east: anchored at the target's right edge, middle; grows left, centered vertically
-    anchor.rect.x: east || !attached ? targetRect.x : attachedX
-    anchor.rect.y: east || !attached ? targetRect.y : (hostWindow ? hostWindow.height : 0)
-    anchor.rect.width: east || !attached ? targetRect.width : 0
-    anchor.rect.height: east || !attached ? targetRect.height : 0
-    anchor.edges: east ? Edges.Right : attached ? (Edges.Top | Edges.Left) : (Edges.Right | Edges.Top)
-    anchor.gravity: east ? Edges.Left : attached ? (Edges.Bottom | Edges.Right) : (Edges.Right | Edges.Bottom)
+    // south: anchored at the target's bottom edge, middle; grows up, centered horizontally
+    anchor.rect.x: onStrip || !attached ? targetRect.x : attachedX
+    anchor.rect.y: onStrip || !attached ? targetRect.y : (hostWindow ? hostWindow.height : 0)
+    anchor.rect.width: onStrip || !attached ? targetRect.width : 0
+    anchor.rect.height: onStrip || !attached ? targetRect.height : 0
+    anchor.edges: east ? Edges.Right : south ? Edges.Bottom : attached ? (Edges.Top | Edges.Left) : (Edges.Right | Edges.Top)
+    anchor.gravity: east ? Edges.Left : south ? Edges.Top : attached ? (Edges.Bottom | Edges.Right) : (Edges.Right | Edges.Bottom)
     anchor.adjustment: attached ? PopupAdjustment.None : (PopupAdjustment.FlipX | PopupAdjustment.Slide)
 
     grabFocus: grab

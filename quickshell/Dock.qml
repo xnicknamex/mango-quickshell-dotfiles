@@ -125,56 +125,39 @@ Scope {
             // Hover mode closes 300ms after the mouse left the strip and the popup
             Timer {
                 interval: 300
-                running: screenDock.mode === "hover" && !stripHover.hovered && !loose.hovered
+                running: screenDock.mode === "hover" && !strip.hovered && !loose.hovered
                 onTriggered: {
                     screenDock.mode = "closed";
                     loose.visible = false;
                 }
             }
 
-            PanelWindow {
+            // Hover opens the normal popup, right click toggles edit mode
+            EdgeStrip {
                 id: strip
                 screen: screenDock.modelData
-                anchors.right: true
-                // Respect the bar, reserve nothing; one anchor = centered vertically
-                exclusionMode: ExclusionMode.Normal
-                implicitWidth: Theme.frameWidth
-                implicitHeight: 200
-                color: screenDock.mode === "closed" ? Theme.purple : Theme.turquoise
+                active: screenDock.mode !== "closed"
 
-                // Hover opens the normal popup, right click toggles edit mode
-                Item {
-                    id: stripItem
-                    anchors.fill: parent
-
-                    HoverHandler {
-                        id: stripHover
-                        onHoveredChanged: {
-                            if (hovered && screenDock.mode === "closed" && dock.entries.length > 0) {
-                                screenDock.scrollY = 0;
-                                screenDock.mode = "hover";
-                                loose.visible = true;
-                            }
-                        }
+                onHoveredChanged: {
+                    if (hovered && screenDock.mode === "closed" && dock.entries.length > 0) {
+                        screenDock.scrollY = 0;
+                        screenDock.mode = "hover";
+                        loose.visible = true;
                     }
+                }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        acceptedButtons: Qt.RightButton
-                        onClicked: {
-                            if (screenDock.mode === "edit")
-                                grabbed.visible = false;
-                            else if (screenDock.mode !== "picking")
-                                screenDock.openEdit();
-                        }
-                    }
+                onRightClicked: {
+                    if (screenDock.mode === "edit")
+                        grabbed.visible = false;
+                    else if (screenDock.mode !== "picking")
+                        screenDock.openEdit();
                 }
             }
 
             // Hover mode, and the stand-in for edit mode while picking
             BarPopup {
                 id: loose
-                target: stripItem
+                target: strip.item
                 east: true
                 grab: false
 
@@ -195,7 +178,7 @@ Scope {
             // Edit mode
             BarPopup {
                 id: grabbed
-                target: stripItem
+                target: strip.item
                 east: true
 
                 // Closed from outside (click, Escape); hiding it for a pick is not a close

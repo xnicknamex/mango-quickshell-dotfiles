@@ -34,6 +34,8 @@ ShellRoot {
         launcher: launcherMenu
     }
 
+    Wallpaper {}
+
     Clipboard {}
     FileSearch {}
     Notifications {}
