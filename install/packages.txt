@@ -42,6 +42,7 @@ quickshell
 rust
 slurp
 spotify-launcher
+swaybg
 ttf-nerd-fonts-symbols
 upower
 vim
