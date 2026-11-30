@@ -1,0 +1,24 @@
+# Ignore everything
+*
+
+# Allow Git to traverse directories
+!*/
+
+
+# Allow specific files
+!/.gitignore
+!/README.md
+
+!/spotify-launcher.conf
+
+
+# Allow specific directories and their contents
+!/install/**
+!/mango/**
+!/quickshell/**
+!/scripts/**
+
+!/wallpaper/scripts/**
+!/wallpaper/config
+# Keep the wallpaper folders whose contents are ignored (images, assets, projects)
+!/wallpaper/**/.gitkeep
