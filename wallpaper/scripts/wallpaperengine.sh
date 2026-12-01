@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Sets a wallpaper from wallpaper/wallpaperengine/projects/ on one monitor with
 # linux-wallpaperengine:
-#   wallpaperengine.sh <monitor> <wallpaper folder name>     e.g. wallpaperengine.sh eDP-1 ocean
+#   wallpaperengine.sh [--start] <monitor> [wallpaper folder name]     e.g. wallpaperengine.sh eDP-1 ocean
+# Without a folder: a random one (with project.json), not the one already shown if there
+# is another. --start (Quickshell at login and when a monitor is added): does nothing if
+# linux-wallpaperengine already runs on the monitor, so a Quickshell reload keeps it.
 # Options come from linux-wallpaperengine.conf in the wallpaper folder (optional): one
 # linux-wallpaperengine option per line ("--scaling fill"), # starts a comment line.
 # The assets come from wallpaper/wallpaperengine/assets/.
@@ -10,23 +13,52 @@
 # moment to draw, so the plain background never shows in between.
 set -euo pipefail
 
-if [[ $# -ne 2 ]]; then
-    echo "Usage: $(basename "$0") <monitor> <wallpaper folder name in wallpaper/wallpaperengine/projects/>" >&2
+start=""
+if [[ ${1:-} == --start ]]; then
+    start=1
+    shift
+fi
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+    echo "Usage: $(basename "$0") [--start] <monitor> [wallpaper folder name in wallpaper/wallpaperengine/projects/]" >&2
     exit 1
 fi
 
 monitor="$1"
-name="$2"
+name="${2:-}"
 base="$(cd "$(dirname "$0")/../wallpaperengine" && pwd)"
-project="$base/projects/$name"
-conf="$project/linux-wallpaperengine.conf"
 
-if [[ $name == */* || ! -f $project/project.json ]]; then
-    echo "No wallpaper \"$name\" in wallpaper/wallpaperengine/projects/ (folder with project.json)." >&2
-    exit 1
-fi
 if mmsg get monitor "$monitor" | grep -q '"error"'; then
     echo "Unknown monitor \"$monitor\"." >&2
+    exit 1
+fi
+
+# Monitor name as a literal in the process patterns
+pattern="$(printf '%s' "$monitor" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+# Started as ./linux-wallpaperengine by the AUR start script
+running="$(pgrep -af -- "(^|/)linux-wallpaperengine .*--screen-root $pattern( |$)" || true)"
+
+if [[ -n $start && -n $running ]]; then
+    exit 0
+fi
+
+if [[ -z $name ]]; then
+    mapfile -t projects < <(find "$base/projects" -mindepth 2 -maxdepth 2 -name project.json -printf '%h\n' | xargs -r -d '\n' -n 1 basename)
+    if [[ ${#projects[@]} -eq 0 ]]; then
+        echo "No wallpapers in wallpaper/wallpaperengine/projects/." >&2
+        exit 1
+    fi
+    # The wallpaper shown now: the rest of its command line after " --bg "
+    current="$(basename "${running#* --bg }" 2>/dev/null || true)"
+    if [[ -n $running && ${#projects[@]} -gt 1 ]]; then
+        mapfile -t projects < <(printf '%s\n' "${projects[@]}" | grep -vxF -- "$current")
+    fi
+    name="$(printf '%s\n' "${projects[@]}" | shuf -n 1)"
+fi
+
+project="$base/projects/$name"
+conf="$project/linux-wallpaperengine.conf"
+if [[ $name == */* || ! -f $project/project.json ]]; then
+    echo "No wallpaper \"$name\" in wallpaper/wallpaperengine/projects/ (folder with project.json)." >&2
     exit 1
 fi
 
@@ -51,10 +83,6 @@ if [[ -f $conf ]]; then
     done <"$conf"
 fi
 
-# Monitor name as a literal in the process patterns
-pattern="$(printf '%s' "$monitor" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
-
-# Started as ./linux-wallpaperengine by the AUR start script
 old="$(pgrep -f -- "(^|/)linux-wallpaperengine .*--screen-root $pattern( |$)" || true)
 $(pgrep -f -- "^swaybg -o $pattern " || true)"
 setsid -f linux-wallpaperengine --assets-dir "$base/assets" "${options[@]}" \
