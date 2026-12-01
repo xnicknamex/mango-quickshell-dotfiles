@@ -35,6 +35,7 @@ mangowm
 merkuro
 nano
 networkmanager
+pacman-contrib
 pipewire
 pipewire-pulse
 profile-cleaner
