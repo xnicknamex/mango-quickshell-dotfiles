@@ -1,15 +1,85 @@
 #!/usr/bin/env bash
-# Builds and installs spotify-adblock (https://github.com/abba23/spotify-adblock).
-# Install and update: the source stays in ~/.cache/man_builds and is pulled again.
+# Builds and installs spotify-adblock (https://github.com/abba23/spotify-adblock) as a
+# pacman package from its newest commit, with the PKGBUILD below:
+# /usr/lib/spotify-adblock.so (loaded by spotify-launcher.conf) and
+# /etc/spotify-adblock/config.toml (kept on updates, new versions come as .pacnew).
+# Install and update: in ~/.cache/man_builds/spotify-adblock, repo/ is the pulled clone,
+# build/ is makepkg's folder. The build is skipped when the installed version is the
+# current commit and the PKGBUILD did not change.
 set -euo pipefail
 
-src="${XDG_CACHE_HOME:-$HOME/.cache}/man_builds/spotify-adblock"
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/man_builds/spotify-adblock"
+repo="$dir/repo"
+build="$dir/build"
 
-if [[ -d "$src/.git" ]]; then
-    git -C "$src" pull --ff-only
-else
-    git clone https://github.com/abba23/spotify-adblock.git "$src"
+# Like the AUR's spotify-adblock-git, without the AUR spotify client and its .desktop
+# file; builds from the local clone (../repo next to the PKGBUILD)
+pkgbuild="$(cat <<'EOF'
+pkgname=spotify-adblock
+pkgver=0
+pkgrel=1
+pkgdesc='Adblocker for Spotify (LD_PRELOAD library)'
+arch=(x86_64)
+url=https://github.com/abba23/spotify-adblock
+license=(GPL-3.0-only)
+makedepends=(git rust)
+backup=(etc/spotify-adblock/config.toml)
+# The Makefile strips it already
+options=(!strip)
+source=("spotify-adblock::git+file://${startdir%/*}/repo")
+sha256sums=(SKIP)
+
+pkgver() {
+    cd spotify-adblock
+    git describe --long --tags | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+}
+
+build() {
+    cd spotify-adblock
+    make
+}
+
+package() {
+    cd spotify-adblock
+    make PREFIX=/usr DESTDIR="$pkgdir" install
+}
+EOF
+)"
+
+# Old layout: the clone directly in $dir
+if [[ -d "$dir/.git" ]]; then
+    rm -rf "$dir"
 fi
 
-make -C "$src"
-sudo make -C "$src" install
+if [[ -d "$repo/.git" ]]; then
+    git -C "$repo" pull --ff-only
+else
+    git clone https://github.com/abba23/spotify-adblock.git "$repo"
+fi
+
+# Installed version, e.g. 1.1.1.r3.g0f18736-1: the commit is the last field after "g"
+installed="$(pacman -Q spotify-adblock 2>/dev/null | cut -d' ' -f2 || true)"
+hash="${installed%-*}"
+hash="${hash##*.g}"
+current="$(git -C "$repo" rev-parse HEAD)"
+
+# makepkg writes the computed pkgver into its copy, so compare without that line
+if [[ -n $installed && -n $hash && $current == "$hash"* && -f $build/PKGBUILD ]] \
+    && [[ "$(grep -v '^pkgver=' "$build/PKGBUILD")" == "$(grep -v '^pkgver=' <<<"$pkgbuild")" ]]; then
+    echo "spotify-adblock $installed is already the newest"
+    exit 0
+fi
+
+# Files of the former "make install", unknown to pacman: they would block the package
+if [[ -e /usr/local/lib/spotify-adblock.so ]] && ! pacman -Qo /usr/local/lib/spotify-adblock.so &>/dev/null; then
+    sudo rm /usr/local/lib/spotify-adblock.so
+fi
+config=/etc/spotify-adblock/config.toml
+if [[ -e $config ]] && ! pacman -Qo "$config" &>/dev/null; then
+    sudo mv "$config" "$config.old"
+    echo "Moved the old $config to $config.old (copy your changes back if you had any)."
+fi
+
+mkdir -p "$build"
+printf '%s\n' "$pkgbuild" >"$build/PKGBUILD"
+(cd "$build" && makepkg -si --force)
