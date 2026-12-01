@@ -6,11 +6,47 @@
 # Install and update: in ~/.cache/man_builds/spotify-adblock, repo/ is the pulled clone,
 # build/ is makepkg's folder. The build is skipped when the installed version is the
 # current commit and the PKGBUILD did not change.
+# Built packages go to ~/.cache/man_builds/packages (update_man_builds.sh keeps the
+# newest two versions of each, so the previous one is there for a downgrade).
+# --prev: install the previous version instead (see below).
 set -euo pipefail
 
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/man_builds/spotify-adblock"
 repo="$dir/repo"
 build="$dir/build"
+packages="${XDG_CACHE_HOME:-$HOME/.cache}/man_builds/packages"
+
+# --prev: only install the version before the installed one from $packages
+# (no download, no build); the next normal run upgrades again
+if [[ ${1:-} == --prev ]]; then
+    pkg=spotify-adblock
+    installed="$(pacman -Q "$pkg" 2>/dev/null | cut -d' ' -f2 || true)"
+    if [[ -z $installed ]]; then
+        echo "$pkg is not installed" >&2
+        exit 1
+    fi
+    prev=""
+    prevver=""
+    for file in "$packages/$pkg"-*.pkg.tar.*; do
+        [[ -e $file && $file != *.sig ]] || continue
+        # <pkg>-<pkgver>-<pkgrel>-<arch>.pkg.tar.*; exactly this package, not e.g. <pkg>-bin
+        base="$(basename "$file")"
+        base="${base%-*.pkg.tar.*}"
+        ver="${base#"$pkg"-}"
+        [[ $base == "$pkg-$ver" && $ver == *-* && ${ver%-*} != *-* ]] || continue
+        if (($(vercmp "$ver" "$installed") < 0)) && { [[ -z $prevver ]] || (($(vercmp "$ver" "$prevver") > 0)); }; then
+            prev="$file"
+            prevver="$ver"
+        fi
+    done
+    if [[ -z $prev ]]; then
+        echo "$pkg: no version older than $installed in $packages" >&2
+        exit 1
+    fi
+    sudo pacman -U "$prev"
+    echo "$pkg: installed $prevver (was $installed)"
+    exit 0
+fi
 
 # Like the AUR's spotify-adblock-git, without the AUR spotify client and its .desktop
 # file; builds from the local clone (../repo next to the PKGBUILD)
@@ -80,6 +116,6 @@ if [[ -e $config ]] && ! pacman -Qo "$config" &>/dev/null; then
     echo "Moved the old $config to $config.old (copy your changes back if you had any)."
 fi
 
-mkdir -p "$build"
+mkdir -p "$build" "$packages"
 printf '%s\n' "$pkgbuild" >"$build/PKGBUILD"
-(cd "$build" && makepkg -si --force)
+(cd "$build" && PKGDEST="$packages" makepkg -si --force)

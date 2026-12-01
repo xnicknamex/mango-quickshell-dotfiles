@@ -3,13 +3,49 @@
 # a pacman package with the PKGBUILD below: the prebuilt Linux tar.gz in /opt/vesktop,
 # the start script /usr/bin/vesktop, vesktop.desktop and the icon. Replaces vesktop-bin
 # (AUR). Settings in ~/.config/vesktop are not touched.
-# Install and update: built in ~/.cache/man_builds/vesktop (only the newest version is
+# Install and update: built in ~/.cache/man_builds/vesktop (only the newest download is
 # kept); skipped if the latest version is installed. makepkg checks the download
 # against the SHA-256 that GitHub lists for it.
+# Built packages go to ~/.cache/man_builds/packages (update_man_builds.sh keeps the
+# newest two versions of each, so the previous one is there for a downgrade).
+# --prev: install the previous version instead (see below).
 set -euo pipefail
 
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/man_builds/vesktop"
 api="https://api.github.com/repos/Vencord/Vesktop/releases/latest"
+packages="${XDG_CACHE_HOME:-$HOME/.cache}/man_builds/packages"
+
+# --prev: only install the version before the installed one from $packages
+# (no download, no build); the next normal run upgrades again
+if [[ ${1:-} == --prev ]]; then
+    pkg=vesktop
+    installed="$(pacman -Q "$pkg" 2>/dev/null | cut -d' ' -f2 || true)"
+    if [[ -z $installed ]]; then
+        echo "$pkg is not installed" >&2
+        exit 1
+    fi
+    prev=""
+    prevver=""
+    for file in "$packages/$pkg"-*.pkg.tar.*; do
+        [[ -e $file && $file != *.sig ]] || continue
+        # <pkg>-<pkgver>-<pkgrel>-<arch>.pkg.tar.*; exactly this package, not e.g. <pkg>-bin
+        base="$(basename "$file")"
+        base="${base%-*.pkg.tar.*}"
+        ver="${base#"$pkg"-}"
+        [[ $base == "$pkg-$ver" && $ver == *-* && ${ver%-*} != *-* ]] || continue
+        if (($(vercmp "$ver" "$installed") < 0)) && { [[ -z $prevver ]] || (($(vercmp "$ver" "$prevver") > 0)); }; then
+            prev="$file"
+            prevver="$ver"
+        fi
+    done
+    if [[ -z $prev ]]; then
+        echo "$pkg: no version older than $installed in $packages" >&2
+        exit 1
+    fi
+    sudo pacman -U "$prev"
+    echo "$pkg: installed $prevver (was $installed)"
+    exit 0
+fi
 
 if [[ "$(uname -m)" != x86_64 ]]; then
     echo "Unsupported architecture" >&2
@@ -81,10 +117,10 @@ EOF
 pkgbuild="${pkgbuild//@VERSION@/$version}"
 pkgbuild="${pkgbuild//@SHA@/$sha}"
 
-mkdir -p "$dir"
+mkdir -p "$dir" "$packages"
 printf '%s\n' "$pkgbuild" >"$dir/PKGBUILD"
-(cd "$dir" && makepkg -si --force)
+(cd "$dir" && PKGDEST="$packages" makepkg -si --force)
 
-# Keep only the newest version's files
-find "$dir" -maxdepth 1 -type f \( -name 'vesktop-*.tar.gz' -o -name 'vesktop-*.svg' -o -name 'vesktop-*.pkg.tar.*' \) \
-    ! -name "vesktop-$version.tar.gz" ! -name "vesktop-$version.svg" ! -name "vesktop-$version-*.pkg.tar.*" -delete
+# Keep only the newest version's downloads
+find "$dir" -maxdepth 1 -type f \( -name 'vesktop-*.tar.gz' -o -name 'vesktop-*.svg' \) \
+    ! -name "vesktop-$version.tar.gz" ! -name "vesktop-$version.svg" -delete
