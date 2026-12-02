@@ -30,15 +30,21 @@ sudo install -Dm644 -t /etc/pacman.d/hooks "$dir"/pacman-hooks/*.hook
 # 3. Manually built apps (scripts/man_builds/), yay among them
 "$root/scripts/update_man_builds.sh"
 
-# 4. AUR packages
+# 4. Surge (from step 3): API reachable only from this machine, resume downloads on
+# start, then install and start the user service
+surge config network.bind_host 127.0.0.1
+surge config general.auto_resume true
+surge service install
+
+# 5. AUR packages
 mapfile -t aur < <(list "$dir/aur.txt")
 if [[ ${#aur[@]} -gt 0 ]]; then
     yay -S --needed "${aur[@]}"
 fi
 
-# 5. Services that pacman installs but does not enable
+# 6. Services that pacman installs but does not enable
 sudo systemctl enable --now NetworkManager.service bluetooth.service
 
-# 6. Boot: archinstall's UKI without menu, previous UKI as automatic fallback
+# 7. Boot: archinstall's UKI without menu, previous UKI as automatic fallback
 # (uki-fallback package from step 3)
 uki-fallback setup
